@@ -6,6 +6,19 @@ import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
 
 const callLegacy = (name, ...args) => window[name]?.(...args)
+const doLogin = async () => {
+  const error = document.getElementById("login-error")
+
+  try {
+    // The legacy data layer is loaded after Vue renders. Wait for it instead
+    // of silently ignoring a click made during that short loading window.
+    await window.StepUpLegacyReady
+    if (typeof window.doLogin !== "function") throw new Error("로그인 기능을 불러오지 못했습니다.")
+    await window.doLogin()
+  } catch (cause) {
+    if (error) error.textContent = cause.message || "로그인 기능을 불러오지 못했습니다. 새로고침 후 다시 시도해주세요."
+  }
+}
 const focusPhone = () => document.getElementById("login-phone")?.focus()
 const openCalendar = () => callLegacy("switchTab", "calendar", document.querySelectorAll(".tab-btn")[2])
 const openAnalysis = () => callLegacy("switchTab", "analysis", document.querySelectorAll(".tab-btn")[4])
@@ -45,9 +58,9 @@ const focusCompanyInput = () => {
         <label>전화번호 뒷 4자리</label>
         <Input class="login-inp" id="login-phone" placeholder="예: 1234" maxlength="4"
           type="tel" inputmode="numeric"
-          @keydown.enter="callLegacy('doLogin')" />
+          @keydown.enter="doLogin" />
       </div>
-      <Button class="login-btn" size="lg" @click="callLegacy('doLogin')">입장하기 →</Button>
+      <Button class="login-btn" size="lg" type="button" @click="doLogin">입장하기 →</Button>
       <div class="login-error" id="login-error"></div>
       </CardContent>
 

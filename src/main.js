@@ -15,6 +15,11 @@ createApp(App).mount("#app")
 await nextTick()
 
 const legacyScript = document.createElement("script")
-legacyScript.src = "/legacy.js"
-legacyScript.defer = true
+// `legacy.js` lives in Vite's public directory. Use Vite's configured base
+// path so this continues to load when the app is hosted below a subdirectory.
+legacyScript.src = `${import.meta.env.BASE_URL}legacy.js`
+window.StepUpLegacyReady = new Promise((resolve, reject) => {
+  legacyScript.addEventListener("load", resolve, { once: true })
+  legacyScript.addEventListener("error", () => reject(new Error("로그인 기능을 불러오지 못했습니다.")), { once: true })
+})
 document.body.appendChild(legacyScript)
