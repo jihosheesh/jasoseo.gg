@@ -1,16 +1,41 @@
 import { createApp, nextTick } from "vue"
-import * as supabase from "@supabase/supabase-js"
+import {
+  ElButton,
+  ElCard,
+  ElCol,
+  ElContainer,
+  ElForm,
+  ElFormItem,
+  ElHeader,
+  ElIcon,
+  ElImage,
+  ElInput,
+  ElMain,
+  ElOption,
+  ElProgress,
+  ElRow,
+  ElSelect,
+  ElStep,
+  ElSteps,
+  ElTag,
+} from "element-plus"
+import "element-plus/dist/index.css"
 
 import App from "./App.vue"
 import * as essayAgent from "./lib/essay-agent.js"
 import * as jobPostingExtractor from "./lib/job-posting-extractor.js"
 import "./styles.css"
 
-window.supabase = supabase
 window.StepUpEssayAgent = essayAgent
 window.StepUpJobPostingExtractor = jobPostingExtractor
 
-createApp(App).mount("#app")
+const app = createApp(App)
+;[
+  ElButton, ElCard, ElCol, ElContainer, ElForm, ElFormItem, ElHeader, ElIcon,
+  ElImage, ElInput, ElMain, ElOption, ElProgress, ElRow, ElSelect, ElStep,
+  ElSteps, ElTag,
+].forEach(component => app.use(component))
+app.mount("#app")
 
 await nextTick()
 

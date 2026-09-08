@@ -1,92 +1,212 @@
 const SCORE_KEYS = [
-  ["context", "지원자 맥락"],
-  ["jobFit", "직무 적합성"],
-  ["star", "STAR 구조"],
-  ["c4p", "3C4P 구체성"],
-  ["authenticity", "진정성"],
-]
+  ["answerFirst", "질문 직접성·두괄식"],
+  ["jobCompany", "직무·기업 키워드"],
+  ["star", "STAR 경험 증명"],
+  ["outcome", "성과·비교 기준"],
+  ["interview", "면접 설명 가능성"],
+];
 
-const asText = (value) => typeof value === "string" ? value.trim() : ""
-const asList = (value) => Array.isArray(value) ? value : []
-const asScore = (value) => Math.max(0, Math.min(100, Number(value) || 0))
+const asText = (value) => (typeof value === "string" ? value.trim() : "");
+const asList = (value) => (Array.isArray(value) ? value : []);
+const asScore = (value) => Math.max(0, Math.min(100, Number(value) || 0));
+
+// LLM 출력은 문자열 내부의 큰따옴표·줄바꿈을 이스케이프하지 않고 보낼 때가 있어
+// JSON.parse가 "Expected ',' or ']'" 류의 에러로 실패한다. 문자열 상태를 추적하며
+// 실제 닫는 따옴표(뒤에 , } ] : 또는 종료가 오는 경우)만 인정하고, 그 외의 따옴표와
+// 원시 개행/탭은 이스케이프해 흔한 깨짐 패턴을 복구한다.
+function sanitizeJsonText(text) {
+  let result = "";
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+
+    if (!inString) {
+      if (char === '"') inString = true;
+      result += char;
+      continue;
+    }
+
+    if (escaped) {
+      result += char;
+      escaped = false;
+      continue;
+    }
+
+    if (char === "\\") {
+      result += char;
+      escaped = true;
+      continue;
+    }
+
+    if (char === "\n") {
+      result += "\\n";
+      continue;
+    }
+    if (char === "\r") continue;
+    if (char === "\t") {
+      result += "\\t";
+      continue;
+    }
+
+    if (char === '"') {
+      let j = i + 1;
+      while (j < text.length && /\s/.test(text[j])) j += 1;
+      const next = text[j];
+      const isClosingQuote =
+        next === undefined || [",", "}", "]", ":"].includes(next);
+      if (isClosingQuote) {
+        inString = false;
+        result += char;
+      } else {
+        result += '\\"';
+      }
+      continue;
+    }
+
+    result += char;
+  }
+
+  return result;
+}
+
+// 배열/객체의 문자열 값 사이에 쉼표를 빠뜨리는 것도 흔한 LLM 실수다
+// (예: ["a" "b"] 또는 "x":"a" "y":"b"). 두 문자열이 쉼표 없이 공백만
+// 사이에 두고 붙어 있으면 쉼표를 끼워 넣는다.
+function insertMissingCommas(text) {
+  return text.replace(/"(\s+)"/g, '",$1"');
+}
 
 export function extractAgentJson(raw) {
-  if (raw && typeof raw === "object") return raw
+  if (raw && typeof raw === "object") return raw;
 
-  const text = asText(raw).replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")
-  const start = text.indexOf("{")
-  const end = text.lastIndexOf("}")
-  if (start < 0 || end <= start) throw new Error("분석 결과를 JSON으로 해석하지 못했습니다.")
-  return JSON.parse(text.slice(start, end + 1))
+  const text = asText(raw)
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "");
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end <= start)
+    throw new Error("분석 결과를 JSON으로 해석하지 못했습니다.");
+
+  const sliced = text.slice(start, end + 1);
+  const attempts = [
+    sliced,
+    () => insertMissingCommas(sliced),
+    () => sanitizeJsonText(sliced),
+    () => insertMissingCommas(sanitizeJsonText(sliced)),
+  ];
+
+  let firstError;
+  for (const attempt of attempts) {
+    try {
+      return JSON.parse(typeof attempt === "function" ? attempt() : attempt);
+    } catch (error) {
+      firstError = firstError || error;
+    }
+  }
+
+  console.error("[essay-agent] JSON 파싱 실패, 원본 응답:", raw);
+  throw new Error(
+    `분석 결과를 JSON으로 해석하지 못했습니다. (${firstError.message})`,
+  );
 }
 
 export function normalizeCoachResult(raw) {
-  const source = extractAgentJson(raw)
-  const rubricMap = new Map(asList(source.rubric).map((item) => [item?.key, item]))
+  const source = extractAgentJson(raw);
+  const rubricMap = new Map(
+    asList(source.rubric).map((item) => [item?.key, item]),
+  );
 
   return {
     readiness: {
-      status: source.readiness?.status === "needs_context" ? "needs_context" : "ready",
-      questions: asList(source.readiness?.questions).map(asText).filter(Boolean).slice(0, 3),
+      status:
+        source.readiness?.status === "needs_context"
+          ? "needs_context"
+          : "ready",
+      questions: asList(source.readiness?.questions)
+        .map(asText)
+        .filter(Boolean)
+        .slice(0, 3),
     },
     overallScore: asScore(source.overallScore),
     summary: asText(source.summary),
     rubric: SCORE_KEYS.map(([key, label]) => {
-      const item = rubricMap.get(key) || {}
-      return { key, label, score: asScore(item.score), reason: asText(item.reason) }
+      const item = rubricMap.get(key) || {};
+      return {
+        key,
+        label,
+        score: asScore(item.score),
+        reason: asText(item.reason),
+      };
     }),
-    strengths: asList(source.strengths).map((item) => ({
-      quote: asText(item?.quote),
-      reason: asText(item?.reason),
-    })).filter((item) => item.quote || item.reason).slice(0, 4),
-    issues: asList(source.issues).map((item) => ({
-      severity: ["high", "medium", "low"].includes(item?.severity) ? item.severity : "medium",
-      quote: asText(item?.quote),
-      reason: asText(item?.reason),
-      suggestion: asText(item?.suggestion),
-    })).filter((item) => item.quote || item.reason).slice(0, 6),
-    priorities: asList(source.priorities).map((item) => ({
-      title: asText(item?.title),
-      reason: asText(item?.reason),
-      action: asText(item?.action),
-    })).filter((item) => item.title).slice(0, 3),
-    questionAnalyses: asList(source.questionAnalyses).map((item) => ({
-      question: asText(item?.question),
-      score: asScore(item?.score),
-      feedback: asText(item?.feedback),
-      revisedAnswer: asText(item?.revisedAnswer),
-    })).filter((item) => item.question || item.feedback || item.revisedAnswer),
+    strengths: asList(source.strengths)
+      .map((item) => ({
+        quote: asText(item?.quote),
+        reason: asText(item?.reason),
+      }))
+      .filter((item) => item.quote || item.reason)
+      .slice(0, 4),
+    issues: asList(source.issues)
+      .map((item) => ({
+        severity: ["high", "medium", "low"].includes(item?.severity)
+          ? item.severity
+          : "medium",
+        quote: asText(item?.quote),
+        reason: asText(item?.reason),
+        suggestion: asText(item?.suggestion),
+      }))
+      .filter((item) => item.quote || item.reason)
+      .slice(0, 6),
+    priorities: asList(source.priorities)
+      .map((item) => ({
+        title: asText(item?.title),
+        reason: asText(item?.reason),
+        action: asText(item?.action),
+      }))
+      .filter((item) => item.title)
+      .slice(0, 3),
+    questionAnalyses: asList(source.questionAnalyses)
+      .map((item) => ({
+        question: asText(item?.question),
+        score: asScore(item?.score),
+        feedback: asText(item?.feedback),
+        revisedAnswer: asText(item?.revisedAnswer),
+      }))
+      .filter((item) => item.question || item.feedback || item.revisedAnswer),
     finalDraft: asText(source.finalDraft),
     cautions: asList(source.cautions).map(asText).filter(Boolean).slice(0, 4),
-  }
+  };
 }
 
 export function validateCoachEvidence(raw, context) {
-  const result = normalizeCoachResult(raw)
+  const result = normalizeCoachResult(raw);
   const corpus = [
     ...asList(context?.questions).map((item) => asText(item?.answer)),
     asText(context?.additionalContext),
-  ].filter(Boolean).join("\n")
-  let removedCount = 0
+  ]
+    .filter(Boolean)
+    .join("\n");
+  let removedCount = 0;
 
   const verify = (item) => {
-    if (!item.quote || corpus.includes(item.quote)) return item
-    removedCount += 1
-    return { ...item, quote: "" }
-  }
+    if (!item.quote || corpus.includes(item.quote)) return item;
+    removedCount += 1;
+    return { ...item, quote: "" };
+  };
 
   const validated = {
     ...result,
     strengths: result.strengths.map(verify),
     issues: result.issues.map(verify),
-  }
+  };
   if (removedCount) {
     validated.cautions = [
       ...validated.cautions,
       `원문에서 확인되지 않은 인용 ${removedCount}건을 표시에서 제외했습니다.`,
-    ].slice(0, 4)
+    ].slice(0, 4);
   }
-  return validated
+  return validated;
 }
 
 const OUTPUT_SCHEMA = `{
@@ -94,11 +214,11 @@ const OUTPUT_SCHEMA = `{
   "overallScore": 0,
   "summary": "전체 진단 요약",
   "rubric": [
-    {"key":"context","score":0,"reason":"평가 근거"},
-    {"key":"jobFit","score":0,"reason":"평가 근거"},
+    {"key":"answerFirst","score":0,"reason":"평가 근거"},
+    {"key":"jobCompany","score":0,"reason":"평가 근거"},
     {"key":"star","score":0,"reason":"평가 근거"},
-    {"key":"c4p","score":0,"reason":"평가 근거"},
-    {"key":"authenticity","score":0,"reason":"평가 근거"}
+    {"key":"outcome","score":0,"reason":"평가 근거"},
+    {"key":"interview","score":0,"reason":"평가 근거"}
   ],
   "strengths":[{"quote":"원문 인용","reason":"강점인 이유"}],
   "issues":[{"severity":"high|medium|low","quote":"원문 인용","reason":"문제인 이유","suggestion":"개선 방법"}],
@@ -106,16 +226,16 @@ const OUTPUT_SCHEMA = `{
   "questionAnalyses":[{"question":"문항","score":0,"feedback":"진단","revisedAnswer":"사실을 추가하지 않은 개선안"}],
   "finalDraft":"전체 개선본",
   "cautions":["검증 또는 보완이 필요한 내용"]
-}`
+}`;
 
 export function createCoachAnalysisPrompt(context, framework) {
-  return `당신은 StepUp의 단일 자소서 코치 에이전트입니다.
+  return `당신은 자소서.GG의 단일 자소서 코치 에이전트입니다.
 목표는 지원자의 사실을 보존하면서 채용 담당자가 빠르게 이해할 수 있는 자소서로 개선하는 것입니다.
 
 [에이전트 작업 순서]
 1. 기업·직무·채용공고·문항·답변의 맥락을 정리한다.
 2. 원문 근거만 사용해 평가한다. 없는 성과, 수치, 역할은 절대 만들지 않는다.
-3. STAR·3C4P·직무 적합성·진정성을 함께 진단한다.
+3. 두괄식·직무/기업 키워드·STAR·성과의 비교 기준·면접 설명 가능성을 함께 진단한다.
 4. 영향도가 높은 개선사항부터 우선순위를 정한다.
 5. 지원자의 말투와 사실을 유지한 개선안을 작성한다.
 
@@ -131,17 +251,19 @@ ${JSON.stringify(context, null, 2)}
 [/candidate_input]
 
 반드시 아래 스키마와 동일한 JSON 객체만 출력하세요. 마크다운 코드 블록이나 설명을 덧붙이지 마세요.
-${OUTPUT_SCHEMA}`
+문자열 값 안의 큰따옴표는 반드시 \\"로 이스케이프하고, 줄바꿈은 넣지 말고 띄어쓰기로 대체하세요.
+${OUTPUT_SCHEMA}`;
 }
 
 export function createCoachReviewPrompt(context, draft) {
-  return `당신은 방금 작성한 자소서 진단을 스스로 검수하는 StepUp 코치 에이전트입니다.
+  return `당신은 방금 작성한 자소서 진단을 스스로 검수하는 자소서.GG 코치 에이전트입니다.
 
 [검수 목표]
 - 모든 인용문이 실제 원문에 존재하는지 확인
 - 지원자가 제공하지 않은 수치·경력·성과·기업 정보를 제거
 - 점수와 서술의 모순 수정
 - 일반론보다 가장 중요한 개선 행동 3개를 우선 제시
+- 첫 단락의 직접 답변, 직무·기업 키워드, STAR의 역할 분리, 성과의 비교 기준, 면접에서 설명할 수 있는 사실인지 다시 점검
 - 개선문이 원문의 사실과 말투를 보존하는지 확인
 - 정보가 부족하면 readiness.status를 needs_context로 표시하고 구체적인 질문을 최대 3개 제시
 
@@ -154,7 +276,8 @@ ${JSON.stringify(draft, null, 2)}
 [/draft_analysis]
 
 검수와 수정을 마친 최종 결과를 아래 스키마의 JSON 객체로만 출력하세요.
-${OUTPUT_SCHEMA}`
+문자열 값 안의 큰따옴표는 반드시 \\"로 이스케이프하고, 줄바꿈은 넣지 말고 띄어쓰기로 대체하세요.
+${OUTPUT_SCHEMA}`;
 }
 
 export function createJsonRepairPrompt(raw) {
@@ -165,5 +288,5 @@ export function createJsonRepairPrompt(raw) {
 ${raw}
 [/broken_output]
 
-${OUTPUT_SCHEMA}`
+${OUTPUT_SCHEMA}`;
 }
