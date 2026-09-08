@@ -182,23 +182,24 @@ async function runCoachAgent() {
   const box = document.getElementById("result1");
   button.disabled = true;
   button.textContent = "자소서 분석 중입니다…";
-  box.className = "result-box coach-result show";
-  const setLoadingMessage = (message) => {
-    box.innerHTML = `<span class="loading">${esc(message)}</span>`;
-  };
-  setLoadingMessage("분석 결과를 정리하고 있습니다. (1/2)");
+  box.className = "result-box coach-result";
+  box.innerHTML = "";
+  window.StepUpUI?.setCoachProgress("입력 맥락과 근거를 정리하고 있습니다", true, 15);
   try {
     const draft = await callCoachAgentJson(
       agent.createCoachAnalysisPrompt(context, ANA_FRAMEWORK),
     );
-    setLoadingMessage("초안을 검수하고 다듬고 있습니다. (2/2)");
+    window.StepUpUI?.setCoachProgress("초안을 검수하고 다듬고 있습니다", true, 60);
     const reviewed = await callCoachAgentJson(
       agent.createCoachReviewPrompt(context, draft),
     );
+    window.StepUpUI?.setCoachProgress("분석이 끝났습니다", false, 100);
     renderCoachAgentResult(agent.validateCoachEvidence(reviewed, context));
   } catch (error) {
+    box.className = "result-box coach-result show";
     box.textContent = "오류: " + error.message;
   } finally {
+    window.StepUpUI?.hideCoachProgress();
     button.disabled = false;
     button.textContent = "자소서 분석하기";
   }
