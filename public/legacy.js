@@ -5,40 +5,36 @@ let detectedJobPosting = null;
 const ANA_FRAMEWORK = `
 [자소서.GG 평가 기준]
 원문에 없는 사실·수치·성과·기업 정보는 절대 만들지 않는다.
-아래 5개 항목은 각각 세부 체크리스트 충족 개수에 정확히 비례해 0~100점을 매긴다.
-체크리스트를 모두 충족해야만 해당 항목 100점(만점)이며, 일부만 충족하면 "충족 개수 / 전체 개수 × 100"으로 계산한다.
-점수만 매기지 말고 reason에 어떤 체크리스트 항목을 충족·미충족했는지 명시한다.
+아래 5개 항목은 각각 세부 체크리스트로 구성된다. 각 체크리스트 항목이 충족됐는지 하나씩 판단해서
+"matched"에는 충족한 개수(정수)만 적는다. 100점 환산이나 백분율 계산은 절대 직접 하지 않는다 —
+시스템이 matched 값을 받아 자동으로 환산하므로, 계산하려고 하면 오히려 틀린다.
+matched만 적지 말고 reason에 어떤 체크리스트 항목을 충족·미충족했는지 각각 명시한다.
 
-1. 질문 직접성·두괄식 (answerFirst) — 체크리스트 3개:
+1. 질문 직접성·두괄식 (answerFirst) — 체크리스트 3개, matched는 0~3 중 하나:
    - 문항에서 묻는 모든 질문에 답했는가?
    - 첫 단락만 읽어도 결론이 보이는가?
    - 단락이 내용 단위로 2~3개 정도 명확히 구분되어 있는가?
-   예) 3개 충족 = 100점, 2개 = 67점, 1개 = 33점, 0개 = 0점.
 
-2. 직무·기업 키워드 (jobCompany) — 체크리스트 2개:
+2. 직무·기업 키워드 (jobCompany) — 체크리스트 2개, matched는 0~2 중 하나:
    - 직무·기업 핵심 키워드가 직접적으로 들어가 있는가?
    - 회사명만 바꿔도 다른 기업에 통하는 일반적인 내용은 아닌가?
-   예) 2개 충족 = 100점, 1개 = 50점, 0개 = 0점.
 
-3. STAR 경험 증명 (star) — 체크리스트 4개:
+3. STAR 경험 증명 (star) — 체크리스트 4개, matched는 0~4 중 하나:
    - Situation이 과도하게 길지 않은가?
    - Task에 (해결 과제뿐 아니라) 본인의 목표가 명확히 들어가 있는가?
    - Action에서 팀 전체 행동과 본인이 직접 한 행동이 구분되는가?
    - 단순 액티비티 나열이 아니라 본인의 판단·선택 방식이 드러나는가?
-   예) 4개 충족 = 100점, 3개 = 75점, 2개 = 50점, 1개 = 25점, 0개 = 0점.
 
-4. 성과·비교 기준 (outcome) — 체크리스트 2개:
+4. 성과·비교 기준 (outcome) — 체크리스트 2개, matched는 0~2 중 하나:
    - Result가 수치화(숫자, 기한, 범위, 오류 감소 등 검증 가능한 사실)되어 있는가?
    - 그 수치가 왜 좋은 결과인지 설명하는 이전 상태·목표·비교 기준이 함께 제시되는가?
    숫자·매출·성능 지표가 없다면 요구사항 반영률, 기한 내 완료, 기능 구현 수, 오류 감소, 처리 범위 등 실제 팩트에서 정량 성과를 찾을 수 있는지로 판단한다. 없는 수치는 만들지 말고 질문한다.
-   예) 2개 충족 = 100점, 1개 = 50점, 0개 = 0점.
 
-5. 면접 설명 가능성 (interview) — 체크리스트 2개:
+5. 면접 설명 가능성 (interview) — 체크리스트 2개, matched는 0~2 중 하나:
    - 서술된 모든 사실·역할·의사결정을 본인이 면접에서 구체적으로 설명할 수 있는 수준인가(지어낸 내용이 없는가)?
    - 문항별 요구(성장과정의 특정 사건, 장단점의 개선 사례, 구체적인 입사 후 포부 등)를 충족하는가?
-   예) 2개 충족 = 100점, 1개 = 50점, 0개 = 0점.
 
-overallScore(종합점수)는 위 5개 항목 점수의 평균으로 클라이언트가 재계산하므로, 별도로 고민하지 말고 5개 rubric 점수만 정확히 산정한다.
+overallScore(종합점수)는 시스템이 위 5개 항목의 matched 값을 환산해 평균으로 재계산하므로 신경 쓰지 않는다.
 피드백은 원문 인용으로 근거를 제시하고, 추상적이라는 말 대신 비어 있는 질문·키워드·STAR 요소·비교 기준을 구체적으로 밝힌다.
 `;
 
@@ -159,7 +155,7 @@ function renderCoachAgentResult(result) {
   box.innerHTML = `
     <div class="coach-result-hero"><div class="coach-score ${scoreTone}"><strong>${result.overallScore}</strong><span>/ 100</span></div><div><span class="coach-agent-badge">검수 완료</span><h3>자소서 코치 진단</h3><p>${lines(result.summary || "분석이 완료되었습니다.")}</p></div></div>
     ${readiness}
-    <section class="coach-result-section"><h4>평가 항목</h4><div class="coach-rubric-grid">${result.rubric.map((item) => `<article class="coach-rubric-item"><div><span>${esc(item.label)}</span><strong>${item.score}</strong></div><div class="coach-score-track"><i style="width:${item.score}%"></i></div><p>${lines(item.reason)}</p></article>`).join("")}</div></section>
+    <section class="coach-result-section"><h4>평가 항목</h4><div class="coach-rubric-grid">${result.rubric.map((item) => `<article class="coach-rubric-item"><div><span>${esc(item.label)}</span><strong>${item.score}</strong></div><div class="coach-score-track"><i style="width:${item.score}%"></i></div><p class="coach-rubric-checklist">체크리스트 ${item.matched}/${item.total} 충족</p><p>${lines(item.reason)}</p></article>`).join("")}</div></section>
     ${result.strengths.length ? `<section class="coach-result-section"><h4>유지할 강점</h4><div class="coach-finding-list">${result.strengths.map((item) => `<article class="coach-finding strength"><blockquote>“${lines(item.quote)}”</blockquote><p>${lines(item.reason)}</p></article>`).join("")}</div></section>` : ""}
     ${result.issues.length ? `<section class="coach-result-section"><h4>근거 기반 개선점</h4><div class="coach-finding-list">${result.issues.map((item) => `<article class="coach-finding issue-${item.severity}"><span class="coach-severity">${item.severity === "high" ? "우선 수정" : item.severity === "low" ? "다듬기" : "개선 권장"}</span>${item.quote ? `<blockquote>“${lines(item.quote)}”</blockquote>` : ""}<p>${lines(item.reason)}</p><div class="coach-suggestion">${lines(item.suggestion)}</div></article>`).join("")}</div></section>` : ""}
     ${result.priorities.length ? `<section class="coach-result-section"><h4>수정 우선순위</h4><ol class="coach-priority-list">${result.priorities.map((item) => `<li><strong>${lines(item.title)}</strong><p>${lines(item.reason)}</p><span>${lines(item.action)}</span></li>`).join("")}</ol></section>` : ""}

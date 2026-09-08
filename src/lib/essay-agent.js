@@ -1,14 +1,20 @@
+// 세 번째 값은 [평가 기준](ANA_FRAMEWORK)에 정의된 체크리스트 항목 개수다.
+// 0~100점 환산(백분율 계산)은 LLM에게 맡기지 않고 코드가 직접 한다 — LLM이
+// "체크리스트 3개 중 1개 충족"을 점수 칸에 그대로 "1"로 써버리는 등 산수를
+// 생략하는 사례가 있었기 때문이다.
 const SCORE_KEYS = [
-  ["answerFirst", "질문 직접성·두괄식"],
-  ["jobCompany", "직무·기업 키워드"],
-  ["star", "STAR 경험 증명"],
-  ["outcome", "성과·비교 기준"],
-  ["interview", "면접 설명 가능성"],
+  ["answerFirst", "질문 직접성·두괄식", 3],
+  ["jobCompany", "직무·기업 키워드", 2],
+  ["star", "STAR 경험 증명", 4],
+  ["outcome", "성과·비교 기준", 2],
+  ["interview", "면접 설명 가능성", 2],
 ];
 
 const asText = (value) => (typeof value === "string" ? value.trim() : "");
 const asList = (value) => (Array.isArray(value) ? value : []);
 const asScore = (value) => Math.max(0, Math.min(100, Number(value) || 0));
+const asCount = (value, total) =>
+  Math.max(0, Math.min(total, Math.round(Number(value)) || 0));
 
 // LLM 출력은 문자열 내부의 큰따옴표·줄바꿈을 이스케이프하지 않고 보낼 때가 있어
 // JSON.parse가 "Expected ',' or ']'" 류의 에러로 실패한다. 문자열 상태를 추적하며
@@ -117,12 +123,15 @@ export function normalizeCoachResult(raw) {
   const rubricMap = new Map(
     asList(source.rubric).map((item) => [item?.key, item]),
   );
-  const rubric = SCORE_KEYS.map(([key, label]) => {
+  const rubric = SCORE_KEYS.map(([key, label, total]) => {
     const item = rubricMap.get(key) || {};
+    const matched = asCount(item.matched, total);
     return {
       key,
       label,
-      score: asScore(item.score),
+      matched,
+      total,
+      score: Math.round((matched / total) * 100),
       reason: asText(item.reason),
     };
   });
@@ -221,11 +230,11 @@ const OUTPUT_SCHEMA = `{
   "overallScore": 0,
   "summary": "전체 진단 요약",
   "rubric": [
-    {"key":"answerFirst","score":0,"reason":"평가 근거"},
-    {"key":"jobCompany","score":0,"reason":"평가 근거"},
-    {"key":"star","score":0,"reason":"평가 근거"},
-    {"key":"outcome","score":0,"reason":"평가 근거"},
-    {"key":"interview","score":0,"reason":"평가 근거"}
+    {"key":"answerFirst","matched":0,"reason":"[평가 기준]의 체크리스트 3개 중 실제로 충족한 항목만 근거로 명시"},
+    {"key":"jobCompany","matched":0,"reason":"[평가 기준]의 체크리스트 2개 중 실제로 충족한 항목만 근거로 명시"},
+    {"key":"star","matched":0,"reason":"[평가 기준]의 체크리스트 4개 중 실제로 충족한 항목만 근거로 명시"},
+    {"key":"outcome","matched":0,"reason":"[평가 기준]의 체크리스트 2개 중 실제로 충족한 항목만 근거로 명시"},
+    {"key":"interview","matched":0,"reason":"[평가 기준]의 체크리스트 2개 중 실제로 충족한 항목만 근거로 명시"}
   ],
   "strengths":[{"quote":"원문 인용","reason":"강점인 이유"}],
   "issues":[{"severity":"high|medium|low","quote":"원문 인용","reason":"문제인 이유","suggestion":"개선 방법"}],
@@ -259,6 +268,8 @@ ${JSON.stringify(context, null, 2)}
 
 반드시 아래 스키마와 동일한 JSON 객체만 출력하세요. 마크다운 코드 블록이나 설명을 덧붙이지 마세요.
 문자열 값 안의 큰따옴표는 반드시 \\"로 이스케이프하고, 줄바꿈은 넣지 말고 띄어쓰기로 대체하세요.
+rubric의 matched는 [평가 기준] 체크리스트 중 실제로 충족한 개수를 정수로만 적으세요.
+0~100점 환산은 시스템이 자동으로 계산하니 절대 직접 계산하거나 백분율로 바꾸지 마세요.
 ${OUTPUT_SCHEMA}`;
 }
 
@@ -284,6 +295,8 @@ ${JSON.stringify(draft, null, 2)}
 
 검수와 수정을 마친 최종 결과를 아래 스키마의 JSON 객체로만 출력하세요.
 문자열 값 안의 큰따옴표는 반드시 \\"로 이스케이프하고, 줄바꿈은 넣지 말고 띄어쓰기로 대체하세요.
+rubric의 matched는 [평가 기준] 체크리스트 중 실제로 충족한 개수를 정수로만 적으세요.
+0~100점 환산은 시스템이 자동으로 계산하니 절대 직접 계산하거나 백분율로 바꾸지 마세요.
 ${OUTPUT_SCHEMA}`;
 }
 

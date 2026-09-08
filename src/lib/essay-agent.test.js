@@ -30,15 +30,26 @@ test("extractAgentJson recovers from a missing comma between object fields", () 
   });
 });
 
-test("normalizeCoachResult clamps scores and fills the rubric", () => {
+test("normalizeCoachResult converts checklist matched counts to a 0-100 score, clamped to the item's total", () => {
   const result = normalizeCoachResult({
     overallScore: 140,
-    rubric: [{ key: "star", score: -3, reason: "근거" }],
+    // star has 4 checklist items; -3 and 99 are both out of range and must clamp to [0, total].
+    rubric: [
+      { key: "star", matched: -3, reason: "근거" },
+      { key: "jobCompany", matched: 99, reason: "근거" },
+    ],
     issues: [{ severity: "unknown", reason: "문제" }],
   });
 
   assert.equal(result.rubric.length, 5);
-  assert.equal(result.rubric.find((item) => item.key === "star").score, 0);
+  const star = result.rubric.find((item) => item.key === "star");
+  assert.equal(star.matched, 0);
+  assert.equal(star.total, 4);
+  assert.equal(star.score, 0);
+  const jobCompany = result.rubric.find((item) => item.key === "jobCompany");
+  assert.equal(jobCompany.matched, 2);
+  assert.equal(jobCompany.total, 2);
+  assert.equal(jobCompany.score, 100);
   assert.equal(
     result.rubric.find((item) => item.key === "answerFirst").label,
     "질문 직접성·두괄식",
@@ -46,18 +57,19 @@ test("normalizeCoachResult clamps scores and fills the rubric", () => {
   assert.equal(result.issues[0].severity, "medium");
 });
 
-test("normalizeCoachResult computes overallScore from the rubric average, ignoring the model's own overallScore", () => {
+test("normalizeCoachResult computes overallScore from the rubric average, ignoring the model's own overallScore and any matched->score arithmetic it attempts", () => {
   const result = normalizeCoachResult({
     overallScore: 140,
+    // star: 3 of 4 matched -> 75. jobCompany: 2 of 2 matched -> 100.
+    // answerFirst/outcome/interview missing -> 0.
     rubric: [
-      { key: "answerFirst", score: 150 },
-      { key: "star", score: -3 },
+      { key: "star", matched: 3 },
+      { key: "jobCompany", matched: 2 },
     ],
   });
 
-  // answerFirst=100(clamped), star=0(clamped), jobCompany/outcome/interview=0(missing)
-  // average = (100+0+0+0+0)/5 = 20 — the model's own overallScore(140) is ignored.
-  assert.equal(result.overallScore, 20);
+  // average = (0 + 100 + 75 + 0 + 0) / 5 = 35 — the model's own overallScore(140) is ignored.
+  assert.equal(result.overallScore, 35);
 });
 
 test("coach prompt keeps the updated lecture-based evaluation framework", () => {
