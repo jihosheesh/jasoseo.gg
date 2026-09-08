@@ -37,7 +37,6 @@ test("normalizeCoachResult clamps scores and fills the rubric", () => {
     issues: [{ severity: "unknown", reason: "문제" }],
   });
 
-  assert.equal(result.overallScore, 100);
   assert.equal(result.rubric.length, 5);
   assert.equal(result.rubric.find((item) => item.key === "star").score, 0);
   assert.equal(
@@ -45,6 +44,20 @@ test("normalizeCoachResult clamps scores and fills the rubric", () => {
     "질문 직접성·두괄식",
   );
   assert.equal(result.issues[0].severity, "medium");
+});
+
+test("normalizeCoachResult computes overallScore from the rubric average, ignoring the model's own overallScore", () => {
+  const result = normalizeCoachResult({
+    overallScore: 140,
+    rubric: [
+      { key: "answerFirst", score: 150 },
+      { key: "star", score: -3 },
+    ],
+  });
+
+  // answerFirst=100(clamped), star=0(clamped), jobCompany/outcome/interview=0(missing)
+  // average = (100+0+0+0+0)/5 = 20 — the model's own overallScore(140) is ignored.
+  assert.equal(result.overallScore, 20);
 });
 
 test("coach prompt keeps the updated lecture-based evaluation framework", () => {

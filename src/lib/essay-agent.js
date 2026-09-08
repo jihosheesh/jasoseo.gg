@@ -117,6 +117,21 @@ export function normalizeCoachResult(raw) {
   const rubricMap = new Map(
     asList(source.rubric).map((item) => [item?.key, item]),
   );
+  const rubric = SCORE_KEYS.map(([key, label]) => {
+    const item = rubricMap.get(key) || {};
+    return {
+      key,
+      label,
+      score: asScore(item.score),
+      reason: asText(item.reason),
+    };
+  });
+  // overallScore는 LLM이 자체적으로 내는 값이 아니라, 5개 rubric 항목(각 항목의
+  // 체크리스트 충족 비율로 산정된 점수) 평균으로 계산한다. 이렇게 해야 "만점"의
+  // 기준이 체크리스트에 명확히 묶여, 종합점수가 rubric과 따로 노는 걸 막는다.
+  const overallScore = Math.round(
+    rubric.reduce((sum, item) => sum + item.score, 0) / rubric.length,
+  );
 
   return {
     readiness: {
@@ -129,17 +144,9 @@ export function normalizeCoachResult(raw) {
         .filter(Boolean)
         .slice(0, 3),
     },
-    overallScore: asScore(source.overallScore),
+    overallScore,
     summary: asText(source.summary),
-    rubric: SCORE_KEYS.map(([key, label]) => {
-      const item = rubricMap.get(key) || {};
-      return {
-        key,
-        label,
-        score: asScore(item.score),
-        reason: asText(item.reason),
-      };
-    }),
+    rubric,
     strengths: asList(source.strengths)
       .map((item) => ({
         quote: asText(item?.quote),
